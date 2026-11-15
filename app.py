@@ -375,6 +375,58 @@ def chercher_limite_ffn(
 
 
 # ==================================================
+# WEBCONFRONTATION IDF - GRILLES REGIONALES 25 / 50 M
+# ==================================================
+
+@st.cache_data
+def lire_qualifications_web_idf():
+    fichier = Path(__file__).parent / "qualifications_web_idf.csv"
+
+    if not fichier.is_file():
+        return {}, "Fichier qualifications_web_idf.csv absent."
+
+    try:
+        grilles = {}
+        with fichier.open(encoding="utf-8-sig", newline="") as f:
+            lecteur = csv.DictReader(f, delimiter=";")
+            for ligne in lecteur:
+                if ligne["saison"].strip() != "2026":
+                    continue
+
+                cle = (
+                    ligne["sexe"].strip(),
+                    ligne["age"].strip(),
+                    int(ligne["bassin"]),
+                    ligne["epreuve"].strip()
+                )
+                if cle in grilles:
+                    raise ValueError(f"Doublon dans la grille : {cle}")
+                grilles[cle] = int(ligne["temps_centiemes"])
+
+        if len(grilles) != 408:
+            raise ValueError(
+                f"Grille Webconfrontation incomplète : "
+                f"{len(grilles)} seuils au lieu de 408."
+            )
+        return grilles, None
+
+    except (OSError, ValueError, KeyError) as erreur:
+        return {}, f"Erreur de lecture CSV Webconfrontation : {erreur}"
+
+
+def chercher_limite_web_idf(sexe, age, bassin, epreuve):
+    grilles, erreur = lire_qualifications_web_idf()
+    if erreur:
+        return None, erreur
+
+    limite = grilles.get((sexe, age, bassin, epreuve))
+    if limite is None:
+        return None, "Aucun seuil Webconfrontation pour cette épreuve."
+    return limite, None
+
+
+
+# ==================================================
 # INTERFACE PRINCIPALE : COTATION FFN
 # ==================================================
 
@@ -630,6 +682,41 @@ with st.expander("🏆 Qualifications — Voir le détail"):
                     tuile(
                         f"{competition} · limite {chrono(limite)}",
                         f"− {chrono(ecart)} à gagner",
+                        "bad"
+                    )
+
+
+
+        # La Webconfrontation IDF a des grilles propres
+        # pour les bassins de 25 m et 50 m.
+        # On compare directement le chrono réalisé,
+        # sans utiliser la conversion FFN.
+        st.markdown("#### Webconfrontation IDF")
+
+        if epreuve not in EVENTS:
+            st.info("Aucune grille Webconfrontation pour cette épreuve.")
+        else:
+            limite_web, erreur_web = chercher_limite_web_idf(
+                sexe, age, bassin, epreuve
+            )
+
+            if erreur_web:
+                tuile("Webconfrontation IDF", "Non disponible", "neutral")
+                st.caption(erreur_web)
+            else:
+                ecart_web = temps - limite_web
+                if ecart_web <= 0:
+                    tuile(
+                        f"Webconfrontation IDF · bassin {bassin} m "
+                        f"· limite {chrono(limite_web)}",
+                        "✓ OUI",
+                        "good"
+                    )
+                else:
+                    tuile(
+                        f"Webconfrontation IDF · bassin {bassin} m "
+                        f"· limite {chrono(limite_web)}",
+                        f"− {chrono(ecart_web)} à gagner",
                         "bad"
                     )
 
